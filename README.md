@@ -12,7 +12,7 @@ Même socle que [Bristol](https://github.com/gaelgustin/bristol) : pas de serveu
 
 ## Comment ça marche
 
-- **Dossiers** : chaque dossier affiche ses étapes dans l’ordre. La prochaine à faire est encadrée.
+- **Dossiers** : un dossier par interro, la plus proche en premier. Un dossier affiche la matière à voir, puis ses étapes dans l’ordre. La prochaine à faire est encadrée.
 - **Étape** : une question à deviner, 4 ou 5 cartes à lire (ou à écouter), puis un quiz.
 - **Surligné en jaune** : ce qui est au fluo dans le cours, à connaître par cœur.
 - **Test final** : 20 questions tirées de tout le dossier, en majorité sur les passages au fluo. Il s’ouvre quand toutes les étapes sont faites.
@@ -39,7 +39,12 @@ matiere: Agronomie · chapitre 2
 interro: 2026-12-10
 ---
 Une ligne de présentation.
+
+- 1.1 Organisation d’un sol | pages 1 à 3 | étapes 1 à 4
+- 1.2 Étapes de formation d’un sol | pages 3 à 5 | étapes 5 à 6
 ```
+
+Les lignes `- Titre | pages | étapes` donnent la **matière à voir** : les parties du cours qui tombent à l’interro, avec leurs pages et les étapes de l’app qui les couvrent. Chaque ligne se coche quand ses étapes sont faites.
 
 `interro` est facultatif. Avec une date, l’app affiche le compte à rebours et un objectif d’étapes par jour.
 

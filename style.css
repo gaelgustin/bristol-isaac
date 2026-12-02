@@ -236,3 +236,10 @@ mark{color:inherit;background:linear-gradient(transparent 0 14%, var(--mark) 14%
 .banner + .eyebrow{margin-top:24px}
 .list + .eyebrow{margin-top:44px}
 .tabs-in{grid-template-columns:repeat(3,1fr)}
+.back{margin:22px 0 -16px}
+.fiche .dosebar{margin:4px 0 2px}
+.fiche .dosebar span{height:5px}
+.soon.prog li{align-items:baseline}
+.soon.prog li span:first-child{min-width:0}
+.soon.prog li span:last-child{white-space:normal;text-align:right;flex:none;max-width:42%}
+.soon.prog li.ok span:first-child{color:var(--good)}

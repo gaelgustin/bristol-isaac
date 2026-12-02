@@ -113,7 +113,7 @@ export function parseAVenir(text) {
     .map(l => { const [t, th = ""] = l.slice(2).split("|").map(s => s.trim()); return [t, th]; });
 }
 
-// dossier.md : en-tête (titre, matiere, interro: AAAA-MM-JJ facultatif) puis une ligne de présentation.
+// dossier.md : en-tête (titre, matiere, interro: AAAA-MM-JJ facultatif), puis présentation et matière à voir.
 export function parseDossier(text, id) {
   const m = text.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!m) throw new Error(`${id}/dossier.md : l’en-tête entre deux lignes --- est manquant`);
@@ -124,5 +124,13 @@ export function parseDossier(text, id) {
   }
   if (!meta.titre) throw new Error(`${id}/dossier.md : champ « titre » manquant`);
   if (meta.interro && !/^\d{4}-\d{2}-\d{2}$/.test(meta.interro)) throw new Error(`${id}/dossier.md : « interro » s’écrit AAAA-MM-JJ`);
-  return { id, title: meta.titre, matiere: meta.matiere || "", interro: meta.interro || null, intro: m[2].trim() };
+  // Corps : une ligne de présentation, puis la matière à voir, une ligne « - Titre | pages | étapes 1 à 4 ».
+  const lines = m[2].split("\n").map(l => l.trim()).filter(Boolean);
+  const programme = lines.filter(l => l.startsWith("- ")).map(l => {
+    const [t, pages = "", steps = ""] = l.slice(2).split("|").map(x => x.trim());
+    const n = (steps.match(/\d+/g) || []).map(Number);
+    return { t, pages, from: n[0] || 0, to: n[1] || n[0] || 0 };
+  });
+  return { id, title: meta.titre, matiere: meta.matiere || "", interro: meta.interro || null,
+    intro: lines.filter(l => !l.startsWith("- ")).join(" "), programme };
 }

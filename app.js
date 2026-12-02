@@ -105,7 +105,7 @@ function schedule(qid, ok){
 /* Vues                                                                 */
 const view = document.getElementById("view");
 const ov = document.getElementById("overlay");
-let tab = "today", confirmReset = false, loaded = false, loadError = "";
+let tab = "today", openDossier = null, confirmReset = false, loaded = false, loadError = "";
 // Dans une étape de parcours, `texte` est dans la langue apprise : on peut le toucher pour l'entendre.
 const T = (s, a) => a && a.lang ? s.replace(/`([^`]+)`/g, (_, x) => `<button class="tl" data-action="say" data-lang="${a.lang}" lang="${a.lang}">${x}</button>`) : s;
 // Même chose à l'intérieur d'un bouton, où l'on ne peut pas mettre un autre bouton.
@@ -133,11 +133,36 @@ function renderChrome(){
   document.querySelectorAll(".tab").forEach(t => { if (t.dataset.tab === tab) t.setAttribute("aria-current","page"); else t.removeAttribute("aria-current"); });
 }
 
-function interroLabel(d){
-  const n = daysLeft(d);
-  if (n == null) return "";
-  return " · interro " + (n > 1 ? `dans ${n} jours` : n === 1 ? "demain" : n === 0 ? "aujourd’hui" : "passée");
+function interroDate(d){
+  const [y,m,j] = d.interro.split("-").map(Number);
+  return new Date(y, m-1, j).toLocaleDateString("fr-BE", { weekday:"long", day:"numeric", month:"long" });
 }
+// La liste des dossiers : un dossier par interro.
+function dossierCard(d){
+  const st = dossierState(d), n = daysLeft(d);
+  const when = n == null ? "" : n > 1 ? `dans ${n} jours` : n === 1 ? "demain" : n === 0 ? "aujourd’hui" : "passée";
+  const status = st.finished ? "Dossier terminé"
+    : `${st.done} étape${st.done>1?"s":""} sur ${st.n} · test final ${st.passed ? "réussi" : st.exam ? "à refaire" : "à faire"}`;
+  return `<button class="fiche ${st.finished ? "is-done" : ""}" data-action="dossier" data-d="${d.id}">
+    <span class="meta"><span>${d.matiere}</span><span>${when}</span></span>
+    <h3>${d.interro ? `Interro du ${interroDate(d)}` : d.title}</h3>
+    <p>${d.interro ? d.title + ". " : ""}${d.intro}</p>
+    <span class="dosebar">${d.steps.map(a => `<span class="${S.done[a.id]?"on":""}"></span>`).join("")}<span class="${st.passed?"on":""}"></span></span>
+    <span class="status ${st.finished ? "ok" : ""}">${status}</span>
+  </button>`;
+}
+// Matière à voir : chaque partie du cours, cochée quand ses étapes sont faites.
+function programmeHtml(d){
+  if (!d.programme.length) return "";
+  return `<h2 class="section-h">Matière à voir</h2>
+    <ul class="soon prog">${d.programme.map(p => {
+      const steps = d.steps.filter(a => a.num >= p.from && a.num <= p.to);
+      const ok = steps.length > 0 && steps.every(a => S.done[a.id]);
+      const etapes = p.from ? (p.to > p.from ? `étapes ${p.from} à ${p.to}` : `étape ${p.from}`) : "";
+      return `<li class="${ok ? "ok" : ""}"><span>${ok ? "✓ " : ""}${p.t}</span><span>${[p.pages, etapes].filter(Boolean).join(" · ")}</span></li>`;
+    }).join("")}</ul>`;
+}
+
 function dossierHtml(d){
   const st = dossierState(d), left = st.n - st.done, dl = daysLeft(d);
   const doneT = d.steps.filter(a => doneToday(a.id)).length;
@@ -156,11 +181,14 @@ function dossierHtml(d){
   const exam = st.exam
     ? `<span class="status ${st.passed ? "ok" : ""}">Meilleur score : ${st.exam.best}/${st.exam.total}${st.passed ? " · réussi" : " · à refaire"}</span>`
     : `<span class="status">${st.all ? "À faire maintenant" : "S’ouvre quand toutes les étapes sont faites"}</span>`;
-  return `<p class="eyebrow">${d.matiere}${interroLabel(d)}</p>
+  return `<p class="back"><button class="link" data-action="dossiers">← Tous les dossiers</button></p>
+    <p class="eyebrow">${d.matiere}${d.interro ? ` · interro du ${interroDate(d)}` : ""}</p>
     <h1 class="h1">${d.title}</h1>
     <p class="lede">${lede}</p>
     <div class="dosebar" aria-label="${st.done} étapes faites sur ${st.n}">${d.steps.map(a => `<span class="${S.done[a.id]?"on":""}"></span>`).join("")}<span class="${st.passed?"on":""}"></span></div>
-    <div class="list">${d.steps.map(a => fiche(a, a === next)).join("")}
+    ${programmeHtml(d)}
+    <h2 class="section-h">Étapes</h2>
+    <div class="list" style="margin-top:0">${d.steps.map(a => fiche(a, a === next)).join("")}
       <button class="fiche exam ${st.passed ? "is-done" : ""} ${st.all && !st.passed ? "is-next" : ""}" data-action="exam" data-d="${d.id}" ${st.all ? "" : "disabled"}>
         <span class="meta"><span>Test final</span><span>${total} questions</span></span>
         <h3>Prêt pour l’interro ?</h3>
@@ -176,7 +204,15 @@ function renderToday(){
     html += `<div class="banner"><p><b>${due} question${due>1?"s":""} à réviser</b><br><span class="muted">Environ ${Math.max(1, Math.round(due*0.4))} min, pour que ça reste.</span></p>
       <button class="btn small primary" data-action="review">Réviser</button></div>`;
   }
-  html += DOSSIERS.map(dossierHtml).join("");
+  const d = DOSSIERS.find(x => x.id === openDossier);
+  if (d) html += dossierHtml(d);
+  else {
+    // Les interros les plus proches d'abord, les dossiers sans date à la fin.
+    const list = DOSSIERS.slice().sort((a,b) => (a.interro || "9999").localeCompare(b.interro || "9999"));
+    html += `<p class="eyebrow">À réviser</p><h1 class="h1">Tes dossiers</h1>
+      <p class="lede">Un dossier par interro. Fais toutes les étapes, puis réussis le test final.</p>
+      <div class="list">${list.map(dossierCard).join("")}</div>`;
+  }
   view.innerHTML = html;
 }
 
@@ -488,7 +524,9 @@ document.addEventListener("click", e => {
   const el = e.target.closest("[data-action]"); if (!el || el.disabled) return;
   const act = el.dataset.action;
   switch (act){
-    case "tab": tab = el.dataset.tab; confirmReset = false; if (!ov.hidden) hideOverlay(); else render(); window.scrollTo(0,0); break;
+    case "dossier": openDossier = el.dataset.d; render(); window.scrollTo(0,0); break;
+    case "dossiers": openDossier = null; render(); window.scrollTo(0,0); break;
+    case "tab": tab = el.dataset.tab; confirmReset = false; if (tab === "today") openDossier = null; if (!ov.hidden) hideOverlay(); else render(); window.scrollTo(0,0); break;
     case "open": openReader(el.dataset.id); break;
     case "close": hideOverlay(); break;
     case "prev": if (R && R.i > (hasHook(R.a) ? -1 : 0)){ stopSpeaking(); R.i--; renderReader(); } break;

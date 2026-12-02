@@ -1,0 +1,9 @@
+{
+  "name": "bristol-isaac",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-index.mjs",
+    "serve": "node scripts/build-index.mjs && python3 -m http.server 8643"
+  }
+}

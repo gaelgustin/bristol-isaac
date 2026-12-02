@@ -43,11 +43,11 @@ async function loadContent(){
 /* ------------------------------------------------------------------ */
 /* Progression (ce navigateur uniquement)                               */
 const KEY = "bristol-isaac.v1";
-function fresh(){ return { v:1, done:{}, srs:{}, days:{}, exams:{} }; }
+function fresh(){ return { v:1, done:{}, srs:{}, days:{}, exams:{}, listen:true }; }
 function load(){
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === 1){ s.exams = s.exams || {}; return s; }
+    if (s && s.v === 1){ s.exams = s.exams || {}; if (s.listen === undefined) s.listen = true; return s; }
   } catch(e){}
   return fresh();
 }
@@ -292,6 +292,8 @@ function partsOf(s, lang){
   if (!lang) return [[plain(s), "fr"]];
   return s.split("`").map((t,i) => [plain(t).trim(), i % 2 ? lang : "fr"]).filter(p => /[\p{L}\p{N}]/u.test(p[0]));
 }
+// Termine un morceau par un point s'il n'a pas déjà sa ponctuation, pour que la voix marque la pause.
+const sent = s => /[.?!…:]$/.test(s.trim()) ? s.trim() : s.trim() + ".";
 let speakTok = 0;
 function hush(){ speakTok++; if (canSpeak) speechSynthesis.cancel(); }
 function stopSpeaking(){ hush(); if (R) R.listening = false; }
@@ -316,10 +318,10 @@ function speakParts(parts, done){
 function speakCard(){
   if (!canSpeak || !R || R.i < 0) return;
   const c = R.a.cards[R.i], at = R.i, art = R.a;
-  speakParts(partsOf(c.h + ". " + c.t, art.lang), () => {
+  speakParts(partsOf(sent(c.h) + " " + c.t, art.lang), () => {
     if (!R || !R.listening || R.a !== art || R.i !== at) return;
     if (R.i < R.a.cards.length - 1){ R.i++; renderReader(); speakCard(); }
-    else { R.listening = false; renderReader(); }
+    // Dernière carte lue : la voix reste activée pour le quiz.
   });
 }
 
@@ -333,14 +335,29 @@ function showOverlay(){ if (ov.hidden){ lastFocus = document.activeElement; ov.h
 function hideOverlay(){ stopSpeaking(); ov.hidden = true; ov.innerHTML = ""; document.body.style.overflow = ""; R = null; Q = null; render(); if (lastFocus && lastFocus.focus) try{ lastFocus.focus(); }catch(e){} }
 
 const hasHook = a => a.hook != null;
-function openReader(id){ const a = byId[id]; if (!a) return; stopSpeaking(); R = { a, i: hasHook(a) ? -1 : 0, guess:null, listening:false }; Q = null; showOverlay(); renderReader(); }
+function openReader(id){
+  const a = byId[id]; if (!a) return;
+  stopSpeaking();
+  R = { a, i: hasHook(a) ? -1 : 0, guess:null, listening: canSpeak && a.audio && !!S.listen };
+  // Les réponses de la question à deviner sont mélangées, sinon la bonne serait toujours à la même place.
+  if (hasHook(a) && a.quiz[a.hook].type === "qcm") R.order = shuffle(a.quiz[a.hook].choices.map((_,k) => k));
+  Q = null; showOverlay(); renderReader();
+  if (R.listening) speakReader();
+}
+// Lit ce qui est à l'écran dans le lecteur : la question à deviner, ou la carte.
+function speakReader(){
+  if (!R) return;
+  if (R.i >= 0) return speakCard();
+  const q = R.a.quiz[R.a.hook];
+  speakParts(partsOf(sent(q.q) + " " + (q.type === "vf" ? "Vrai ou faux ?" : R.order.map(k => sent(q.choices[k])).join(" ")), R.a.lang));
+}
 function renderReader(){
   const { a, i } = R, n = a.cards.length, off = hasHook(a) ? 1 : 0;
   const head = `<div class="meta">${chip(a.theme)}<span>${a.cote} · ≈ ${a.mins} min</span></div><h2 class="title">${a.title}</h2>`;
   let body, nextLabel;
   if (i === -1){
     const q = a.quiz[a.hook];
-    const opts = q.type === "vf" ? [["1","Vrai"],["0","Faux"]] : q.choices.map((c,k) => [String(k), Tp(c, a)]);
+    const opts = q.type === "vf" ? [["1","Vrai"],["0","Faux"]] : R.order.map(k => [String(k), Tp(q.choices[k], a)]);
     body = `${head}<p class="qtype">Devine d’abord · sans note</p><h3 class="question">${T(q.q, a)}</h3>
       <div class="choices ${q.type==="vf"?"vf":""}">${opts.map(([v,l]) => `<button class="choice ${R.guess && R.guess.v===v ? "picked" : ""}" data-action="guess" data-v="${v}">${l}</button>`).join("")}</div>
       <p class="hint">${R.guess ? "Noté. La réponse est dans la fiche." : "Deviner avant de lire aide à retenir, même si tu te trompes."}</p>`;
@@ -353,7 +370,7 @@ function renderReader(){
       <p class="cardnum">${i+1} / ${n}</p>`;
     nextLabel = i === n-1 ? "Passer au quiz" : "Suivant";
   }
-  const listenBtn = canSpeak && a.audio && i >= 0
+  const listenBtn = canSpeak && a.audio
     ? `<button class="listen" data-action="listen" aria-pressed="${R.listening}">${speakerIcon}${R.listening ? "Stop" : "Écouter"}</button>` : "";
   ov.innerHTML = `<div class="sheet">
     <div class="sheet-top"><div class="segs">${Array.from({length:n+off}, (_,k) => `<span class="${k<=i+off?"on":""}"></span>`).join("")}</div>
@@ -373,11 +390,25 @@ function startQuiz(items, mode, articleId, guess, dossierId){
   Q = { items, mode, articleId, guess, dossierId, i:0, ok:0, results:[], answered:false };
   showOverlay(); renderQ();
 }
+// Ce que la voix lit pour une question : l'énoncé, puis les réponses dans l'ordre affiché.
+function quizSpeech(q){
+  const list = arr => arr.map(sent).join(" ");
+  let rest = "";
+  if (q.type === "qcm") rest = list(Q.order.map(k => q.choices[k]));
+  else if (q.type === "vf") rest = "Vrai ou faux ?";
+  else if (q.type === "ordre") rest = list(Q.pool.map(k => q.items[k]));
+  else if (q.type === "paires") rest = "À gauche : " + list(q.pairs.map(p => p[0])) + " À droite : " + list(Q.pm.order.map(k => q.pairs[k][1]));
+  return sent(q.q) + " " + rest;
+}
+function speakQ(){ if (Q && canSpeak){ const it = Q.items[Q.i]; speakParts(partsOf(quizSpeech(it.q), it.a.lang)); } }
+const qListenBtn = () => canSpeak ? `<button class="listen" data-action="qlisten" aria-pressed="${!!S.listen}">${speakerIcon}${S.listen ? "Stop" : "Écouter"}</button>` : "";
+
 function renderQ(){
   const it = Q.items[Q.i], q = it.q, n = Q.items.length;
   Q.answered = false;
   ov.innerHTML = `<div class="sheet">
     <div class="sheet-top"><div class="segs">${Q.items.map((_,k) => `<span class="${k<Q.results.length ? (Q.results[k]?"ok":"ko") : ""}"></span>`).join("")}</div>
+      ${qListenBtn()}
       <button class="icon-btn" data-action="close" aria-label="Fermer">${closeIcon}</button></div>
     <div class="sheet-body"><div class="fade">
       <p class="qtype">${TYPE_LABEL[q.type]} · ${Q.i+1}/${n}${q.fluo ? ` · <span class="fluo">fluo</span>` : ""}</p>
@@ -392,6 +423,7 @@ function renderQ(){
     const r = document.getElementById("er"), o = document.getElementById("ev");
     r.addEventListener("input", () => { o.firstChild.nodeValue = fmt(+r.value); });
   }
+  if (S.listen) speakQ();
   if (q.type === "saisie"){
     document.getElementById("si").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); ov.querySelector('[data-action="typed"]').click(); } });
   }
@@ -466,6 +498,8 @@ function answer(ok, detail){
   const segs = ov.querySelectorAll(".segs span"); if (segs[Q.i]) segs[Q.i].className = ok ? "ok" : "ko";
   const before = Q.guess && Q.guess.qid === q.qid ? `<br><span class="hint">Avant la lecture, tu avais répondu « ${Q.guess.label} ».</span>` : "";
   document.getElementById("fb").innerHTML = `<div class="feedback ${ok?"ok":"ko"}"><strong>${ok ? "Juste." : "Pas tout à fait."}</strong>${detail ? Tp(detail, art) + " " : ""}${T(q.explain, art)}${before}</div>`;
+  Q.said = (ok ? "Juste. " : "Pas tout à fait. ") + (detail ? detail.replace(/ → /g, ", puis ") + " " : "") + q.explain;
+  if (S.listen) speakParts(partsOf(Q.said, art.lang));
   const nx = ov.querySelector('[data-action="qnext"]'); nx.hidden = false; nx.focus({ preventScroll:true });
   document.getElementById("fb").scrollIntoView({ block:"nearest", behavior:"smooth" });
 }
@@ -529,17 +563,18 @@ document.addEventListener("click", e => {
     case "tab": tab = el.dataset.tab; confirmReset = false; if (tab === "today") openDossier = null; if (!ov.hidden) hideOverlay(); else render(); window.scrollTo(0,0); break;
     case "open": openReader(el.dataset.id); break;
     case "close": hideOverlay(); break;
-    case "prev": if (R && R.i > (hasHook(R.a) ? -1 : 0)){ stopSpeaking(); R.i--; renderReader(); } break;
+    case "prev": if (R && R.i > (hasHook(R.a) ? -1 : 0)){ hush(); R.i--; renderReader(); if (R.listening) speakReader(); } break;
     case "next":
       if (!R) break;
-      if (R.i < R.a.cards.length - 1){ const keep = R.listening && R.i >= 0; hush(); R.i++; R.listening = keep; renderReader(); document.getElementById("sb").scrollTop = 0; if (keep) speakCard(); }
+      if (R.i < R.a.cards.length - 1){ const keep = R.listening; hush(); R.i++; R.listening = keep; renderReader(); document.getElementById("sb").scrollTop = 0; if (keep) speakCard(); }
       else { const a = R.a, g = R.guess ? { qid: a.quiz[a.hook].qid, label: R.guess.label } : null; startQuiz(a.quiz.map(q => ({ q, a })), "article", a.id, g); }
       break;
     case "guess": if (R){ R.guess = { v: el.dataset.v, label: el.textContent }; renderReader(); } break;
     case "listen":
       if (!R) break;
       if (R.listening){ stopSpeaking(); renderReader(); }
-      else { R.listening = true; renderReader(); speakCard(); }
+      else { R.listening = true; renderReader(); speakReader(); }
+      S.listen = R.listening; save();
       break;
     case "pick": {
       const q = Q.items[Q.i].q, k = +el.dataset.k, ok = k === q.answer;
@@ -588,7 +623,15 @@ document.addEventListener("click", e => {
       document.querySelectorAll('#qa .placed .choice').forEach((b,i) => b.classList.add(+b.dataset.k === i ? "right" : "wrong"));
       answer(ok, ok ? "" : `Le bon ordre : ${q.items.join(" → ")}.`);
       break; }
-    case "qnext": Q.i++; if (Q.i >= Q.items.length) renderResult(); else renderQ(); break;
+    case "qnext": hush(); Q.i++; if (Q.i >= Q.items.length) renderResult(); else renderQ(); break;
+    case "qlisten":
+      if (!Q) break;
+      S.listen = !S.listen; save();
+      el.setAttribute("aria-pressed", String(S.listen)); el.lastChild.nodeValue = S.listen ? "Stop" : "Écouter";
+      if (!S.listen) hush();
+      else if (Q.answered) speakParts(partsOf(Q.said, Q.items[Q.i].a.lang));
+      else speakQ();
+      break;
     case "review": {
       const items = shuffle(dueList()).slice(0, 12).map(id => qById[id]);
       if (items.length) startQuiz(items, "review");

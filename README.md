@@ -15,6 +15,7 @@ Même socle que [Bristol](https://github.com/gaelgustin/bristol) : pas de serveu
 - **Dossiers** : un dossier par interro, la plus proche en premier. Un dossier affiche la matière à voir, puis ses étapes dans l’ordre. La prochaine à faire est encadrée.
 - **Étape** : une question à deviner, 4 ou 5 cartes à lire (ou à écouter), puis un quiz.
 - **Surligné en jaune** : ce qui est au fluo dans le cours, à connaître par cœur.
+- **Voix** : la voix du téléphone lit les cartes, les questions, les réponses proposées et la correction. Elle est activée au départ ; le bouton « Stop » en haut la coupe, « Écouter » la remet, et le choix est retenu.
 - **Test final** : 20 questions tirées de tout le dossier, en majorité sur les passages au fluo. Il s’ouvre quand toutes les étapes sont faites.
 - **Révisions** : une question ratée revient le lendemain, une réussie dans trois jours, puis de plus en plus tard.
 

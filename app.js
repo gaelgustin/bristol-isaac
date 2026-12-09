@@ -207,8 +207,9 @@ function renderToday(){
   const d = DOSSIERS.find(x => x.id === openDossier);
   if (d) html += dossierHtml(d);
   else {
-    // Les interros les plus proches d'abord, les dossiers sans date à la fin.
-    const list = DOSSIERS.slice().sort((a,b) => (a.interro || "9999").localeCompare(b.interro || "9999"));
+    // Les interros à venir d'abord (la plus proche en tête), puis les dossiers sans date, puis les interros passées.
+    const t = today(), rank = d => !d.interro ? "1" : d.interro >= t ? "0" + d.interro : "2" + d.interro;
+    const list = DOSSIERS.slice().sort((a,b) => rank(a).localeCompare(rank(b)));
     html += `<p class="eyebrow">À réviser</p><h1 class="h1">Tes dossiers</h1>
       <p class="lede">Un dossier par interro. Fais toutes les étapes, puis réussis le test final.</p>
       <div class="list">${list.map(dossierCard).join("")}</div>`;
